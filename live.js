@@ -269,7 +269,7 @@ function savingsOverview(){
  }).join('')+'</div>'
  const data=savingRecords()
  const options=[...new Set([...pots().map(p=>p.name),...data.map(r=>r.Kategori)])]
- return s+head('Riwayat tabungan')+`<div class="row savingsSearch"><input aria-label="Cari tabungan" type=search placeholder="Cari transaksi" value="${esc(query)}" oninput="query=this.value;offset=0;drawSavings()"><select aria-label="Filter pos tabungan" onchange="catFilter=this.value;offset=0;drawSavings()"><option value="">Semua pos</option>${options.map(k=>'<option '+(catFilter===k?'selected':'')+'>'+esc(k)+'</option>').join('')}</select></div><div id="savingRows"></div>`+(live?statusLine():'')
+ return s+head('Riwayat tabungan',live?btn('＋ Catat tabungan','beginSaving()','primary'):'')+`<div class="row savingsSearch"><input aria-label="Cari tabungan" type=search placeholder="Cari transaksi" value="${esc(query)}" oninput="query=this.value;offset=0;drawSavings()"><select aria-label="Filter pos tabungan" onchange="catFilter=this.value;offset=0;drawSavings()"><option value="">Semua pos</option>${options.map(k=>'<option '+(catFilter===k?'selected':'')+'>'+esc(k)+'</option>').join('')}</select></div><div id="savingRows"></div>`+(live?statusLine():'')
 }
 function savingRecords(){
  return live?state.savingEntries:pots().flatMap(p=>p.log.map(e=>({Kategori:p.name,Nama:e.value<0?'Penarikan':'Setoran',Tanggal:e.date,Jumlah:e.value})))

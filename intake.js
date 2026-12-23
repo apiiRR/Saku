@@ -14,17 +14,31 @@ function pendingIncome(){try{return JSON.parse(localStorage.getItem(pendingKey()
 function beginIncome(){beginEntry('Pemasukan')}
 function beginExpense(){beginEntry('Pengeluaran')}
 function beginTransfer(){beginEntry('Pemindahan Dana')}
+function beginSaving(){beginEntry('Tabungan')}
+function beginLocalTransaction(){
+ modal('Catat transaksi','<small>Mode lokal · catatan tersimpan hanya di browser ini.</small>'+wide('↙ Pemasukan','edit(-1,true)','primary')+wide('↗ Pengeluaran','edit(-1,false)')+wide('◈ Tabungan','movement()')+wide('⇄ Pemindahan Dana','transferForm()'))
+}
+const rupiahDigits=value=>String(value||'').replace(/\D/g,'').slice(0,14)
+const rupiahValue=value=>Number(rupiahDigits(value))
+function formatRupiahInput(input){
+ const start=input.selectionStart||0,before=rupiahDigits(input.value.slice(0,start)).length,digits=rupiahDigits(input.value)
+ input.value=digits?Number(digits).toLocaleString('id-ID'):''
+ let cursor=0,count=0;while(cursor<input.value.length&&count<before){if(/\d/.test(input.value[cursor]))count++;cursor++}
+ input.setSelectionRange(cursor,cursor)
+}
+const rupiahInput=(name,value='',required=true)=>`<span class="currencyInput"><span>Rp</span><input ${required?'required':''} name="${name}" type=text inputmode=numeric autocomplete=off maxlength=18 value="${value===''?'':Number(value).toLocaleString('id-ID')}" placeholder="0" oninput="formatRupiahInput(this)"></span>`
 function beginTransaction(){
+ if(!live)return beginLocalTransaction()
  if(pendingIncome())return showPending()
- modal('Catat transaksi',wide('↙ Pemasukan','beginIncome()','primary')+wide('↗ Pengeluaran','beginExpense()')+wide('⇄ Pemindahan Dana','beginTransfer()'))
+ modal('Catat transaksi',wide('↙ Pemasukan','beginIncome()','primary')+wide('↗ Pengeluaran','beginExpense()')+wide('◈ Tabungan','beginSaving()')+wide('⇄ Pemindahan Dana','beginTransfer()'))
 }
 function beginEntry(kind){
  if(pendingIncome())return showPending()
- const transfer=kind==='Pemindahan Dana',expense=kind==='Pengeluaran'
+ const transfer=kind==='Pemindahan Dana',expense=kind==='Pengeluaran',saving=kind==='Tabungan'
  const banks=state.refs[0].filter(k=>channelKey(k)!=='bri'),methods=expense?[...new Set([...banks,...state.refs[1]])]:transfer?[...new Set([...banks,'Tabungan Tunai'])]:banks
  const opts=a=>a.map(k=>'<option>'+esc(k)+'</option>').join('')
- const category=expense?state.keys.slice(1).flat():state.keys[0]
- modal('Catat '+kind.toLowerCase(),`<form id=incomeForm onsubmit="event.preventDefault();sendIncome(this)"><input type=hidden name=kind value="${kind}"><label>Tanggal transaksi<input type=date required name=when max="${today}" value="${today}"></label>${transfer?'':'<label>'+(expense?'Kategori':'Sumber pemasukan')+'<select name=category>'+opts(category)+'</select></label>'}<label>Keterangan<input required name=description maxlength=200 placeholder="${transfer?'Misalnya pindah saldo ke rekening lain':expense?'Misalnya makan siang':'Misalnya gaji bulan ini'}"></label><label>${transfer?'Rekening asal':expense?'Metode pembayaran':'Lokasi pemasukan'}<select name=account>${opts(methods)}</select></label><label>${transfer?'Nominal keluar':'Nominal'} (Rp)<input required name=amount type=number min=1 max=99999999999999 step=1 inputmode=numeric></label>${transfer?'<label>Rekening tujuan<select name=toAccount>'+opts(banks)+'</select></label><label>Nominal masuk (Rp)<input required name=receivedAmount type=number min=1 max=99999999999999 step=1 inputmode=numeric></label><small>Catat jumlah diterima setelah potongan jika ada.</small>':''}${expense?'<label>Foto bukti (opsional)<input type=file name=photo accept="image/jpeg,image/png"><small>Foto disesuaikan maksimal 1600 piksel dan 2 MB. Tersimpan di Google Drive milikmu.</small></label>':''}<p id=sendState role=status></p><button class="wide primary">Simpan ${kind.toLowerCase()}</button></form>`)
+ const category=saving?state.refs[1].filter(k=>!['emas','sgd','sdg'].includes(channelKey(k))):expense?state.keys.slice(1).flat():state.keys[0]
+ modal('Catat '+kind.toLowerCase(),`<form id=incomeForm onsubmit="event.preventDefault();sendIncome(this)"><input type=hidden name=kind value="${kind}"><label>Tanggal transaksi<input type=date required name=when max="${today}" value="${today}"></label>${transfer?'':'<label>'+(saving?'Pos tabungan':expense?'Kategori':'Sumber pemasukan')+'<select name=category>'+opts(category)+'</select></label>'}<label>Keterangan<input required name=description maxlength=200 placeholder="${transfer?'Misalnya pindah saldo ke rekening lain':saving?'Misalnya setoran bulanan':expense?'Misalnya makan siang':'Misalnya gaji bulan ini'}"></label><label>${transfer?'Rekening asal':saving?'Sumber dana':expense?'Metode pembayaran':'Lokasi pemasukan'}<select name=account>${opts(methods)}</select></label><label>${transfer?'Nominal keluar':'Nominal'}${rupiahInput('amount')}</label>${transfer?'<label>Rekening tujuan<select name=toAccount>'+opts(banks)+'</select></label><label>Nominal masuk'+rupiahInput('receivedAmount')+'</label><small>Catat jumlah diterima setelah potongan jika ada.</small>':''}${saving?'<small>Catatan tabungan ini tidak otomatis mengurangi saldo kas.</small>':''}${expense?'<label>Foto bukti (opsional)<input type=file name=photo accept="image/jpeg,image/png"><small>Foto disesuaikan maksimal 1600 piksel dan 2 MB. Tersimpan di Google Drive milikmu.</small></label>':''}<p id=sendState role=status></p><button class="wide primary">Simpan ${kind.toLowerCase()}</button></form>`)
 }
 async function encodeReceipt(file){
  if(!file)return ''
@@ -41,10 +55,10 @@ async function sendIncome(f){
  if(sending||f.dataset.preparing)return
  const c=writerConfig()
  if(!c.url||!c.key){$('#sendState').textContent='Layanan penulisan belum terhubung. Isian belum dikirim.';return}
- const item={kind:f.kind.value,date:f.when.value,category:f.category?.value||'Pemindahan Dana',description:f.description.value.trim(),account:f.account.value,amount:Number(f.amount.value),id:crypto.randomUUID()}
+ const item={kind:f.kind.value,date:f.when.value,category:f.category?.value||'Pemindahan Dana',description:f.description.value.trim(),account:f.account.value,amount:rupiahValue(f.amount.value),id:crypto.randomUUID()}
  if(!item.description||!Number.isSafeInteger(item.amount)||item.amount<=0||item.date>today)return
  if(item.kind==='Pemindahan Dana'){
- item.toAccount=f.toAccount.value;item.receivedAmount=Number(f.receivedAmount.value)
+ item.toAccount=f.toAccount.value;item.receivedAmount=rupiahValue(f.receivedAmount.value)
  if(item.account===item.toAccount||!Number.isSafeInteger(item.receivedAmount)||item.receivedAmount<=0){$('#sendState').textContent='Pilih rekening tujuan berbeda dan nominal masuk yang valid.';return}
  }
  f.dataset.preparing='1';f.querySelector('button').disabled=true

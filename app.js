@@ -19,11 +19,11 @@ let a=period()
 let syncNote=live?statusLine():''
 let s=page?'<header>'+btn(I('chevron-left'),page===10?'go(4)':'go(0)','')+'<h1>'+pages[page]+'</h1><span style="width:44px"></span></header>':''
 if([1,3,5,6].includes(page))s+='<div class=flex>'+btn(I('chevron-left'),'shift(-1)','')+'<h3>'+title()+'</h3>'+btn(I('chevron-right'),'shift(1)','')+'</div>'
-if(!page)s=`<header><div><h1>Halo, ${esc(state.name)}!</h1><small>${fmt(today,{dateStyle:'full'})}</small></div><small class=demo>${live?'Sheets':state.demo?'Contoh':'Saku'}</small></header>
+if(!page)s=`<header class=homeHeader><div><h1>Halo, ${esc(state.name)}!</h1><small>${fmt(today,{dateStyle:'full'})}${live?' · '+esc(lastRead):''}</small></div><button class=refreshHome type=button aria-label="Perbarui data Google Sheets" title="Perbarui Google Sheets" onclick="homeRefresh()" ${loading?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6"/><path d="M20 4v7h-7"/></svg></button></header>
 <section class="hero homeTotal"><img src=cat.svg alt=""><div>Saldo Kas Harian ${btn(I(hide?'eye-off':'eye'),'hide=!hide;render()').replace('<button ', '<button aria-label="'+(hide?'Tampilkan saldo':'Sembunyikan saldo')+'" ')}</div><div class=money>${rp(cashTotal())}</div>
 <small class="cashCount">${I('wallet')} ${cashAccounts().length} rekening kas</small></section>
 ${homeCash()}
-<h2>Menu cepat</h2><div class=grid>${['Pemasukan','Pengeluaran','Kalender','Anggaran'].map((t,i)=>btn(`<span class=tile style="background:${['#a2dfba','#ff9972','#ffd561','#c4adf7'][i]}"><svg viewBox="0 0 72 72" stroke="#39291f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${art[i]}</svg></span>${t}`,['go(11)','go(12)','go(5)','go(6)'][i],'')).join('')}</div>${savingLink()}${syncNote}${head('Transaksi terbaru',btn('Lihat semua ›','go(1)'))}${entryCards([...rows()].sort((a,b)=>b.Tanggal.localeCompare(a.Tanggal)).slice(0,5))}`
+<h2>Menu cepat</h2><div class=grid>${['Pemasukan','Pengeluaran','Kalender','Anggaran'].map((t,i)=>btn(`<span class=tile style="background:${['#a2dfba','#ff9972','#ffd561','#c4adf7'][i]}"><svg viewBox="0 0 72 72" stroke="#39291f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${art[i]}</svg></span>${t}`,['go(11)','go(12)','go(5)','go(6)'][i],'')).join('')}</div>${savingLink()}${errorText?'<small class=syncError>'+esc(errorText)+'</small>':''}${head('Transaksi terbaru',btn('Lihat semua ›','go(1)'))}${entryCards([...rows()].sort((a,b)=>b.Tanggal.localeCompare(a.Tanggal)).slice(0,5))}`
 if(page===1)s+=ledger(false)
 if(page===5)s+=dailyCalendar(a)
 if(page===3)s+=liveReport()
@@ -40,21 +40,22 @@ if(page>=11)s+=ledger(page===11)
 main.innerHTML=s+(state.demo?wide('Data contoh · Hapus contoh','resetDemo()','plain'):'')
 if(page===1||page>=11)drawLedger()
 if(page===9)drawSavings()
-$('nav').innerHTML=['house','history','plus','chart-pie','settings'].map((k,i)=>btn(I(k)+(i===2?'':pages[i]),i===2?(live?'beginTransaction()':[7,9].includes(page)?'movement()':'edit(-1,page===11)'):'go('+i+')',i===2?'add':page===i?'active':'')).join('')
+$('nav').innerHTML=['house','history','plus','chart-pie','settings'].map((k,i)=>btn(I(k)+(i===2?'':pages[i]),i===2?'beginTransaction()':'go('+i+')',i===2?'add':page===i?'active':'')).join('')
 $('nav .add').hidden=[5,11,12].includes(page)
 $('nav .add').ariaLabel=live?'Catat transaksi':[7,9].includes(page)?'Catat tabungan':'Tambah transaksi'
 }
 function modal(t,s){d.innerHTML='<div class=row><h3>'+t+'</h3>'+btn(I('x'),'d.close()')+'</div>'+s;d.showModal()}
+async function homeRefresh(){if(!source){toast('Hubungkan Google Sheets di Pengaturan.');return}if(loading)return;await refreshSheet();toast(errorText||'Data Google Sheets diperbarui.')}
 function rename(){if($('#nick').value.trim())save({name:$('#nick').value.trim()})}
 function resetDemo(){if(confirm('Hapus semua transaksi contoh?'))save({moves:state.moves.filter(t=>!t.demo),pots:pots().filter(p=>!p.demo),demo:false,rows:rows().filter(r=>!r.demo)})}
 function edit(i=-1,plus=false){
 if(live)return showRecord(i)
 let r=rows()[i]||{Jenis:plus?'Pemasukan':'Pengeluaran',Kategori:plus?'Gaji':'Makanan',Tanggal:page===5?day:[0,3,6].includes(page)&&m===currentCycle()?today:m===month?today:m+'-01'}
-modal(i<0?'Catat transaksi':'Edit transaksi',`<form onsubmit="event.preventDefault();submitRow(this,${i})"><label>Jenis<select name=Jenis onchange="this.form.elements.Kategori.innerHTML=categoryInput({Jenis:this.value,Kategori:this.value==='Pemasukan'?'Gaji':'Makanan'})">${['Pengeluaran','Pemasukan'].map(v=>'<option '+(r.Jenis===v?'selected':'')+'>'+v+'</option>').join('')}</select></label><label>Rekening kas<select name=Rekening>${accountOptions(r.Rekening)}</select></label><label>Jumlah (Rp)<input name=Jumlah type=number inputmode=numeric min=1 max=99999999999999 required placeholder="0" value="${r.Jumlah||''}"></label><label>Keterangan<input name=Nama required maxlength=100 value="${esc(r.Nama||'')}" placeholder="Contoh • Makan siang"></label><label>Sumber atau kategori<select name=Kategori>${categoryInput(r)}</select></label><label>Tanggal<input name=Tanggal type=date min=0001-01-01 max=9999-12-31 required value="${r.Tanggal}"></label><button class="wide primary">Simpan transaksi</button></form>`+(i>=0?wide('Hapus transaksi','removeRow('+i+')','out'):''))
+modal(i<0?'Catat transaksi':'Edit transaksi',`<form onsubmit="event.preventDefault();submitRow(this,${i})"><label>Jenis<select name=Jenis onchange="this.form.elements.Kategori.innerHTML=categoryInput({Jenis:this.value,Kategori:this.value==='Pemasukan'?'Gaji':'Makanan'})">${['Pengeluaran','Pemasukan'].map(v=>'<option '+(r.Jenis===v?'selected':'')+'>'+v+'</option>').join('')}</select></label><label>Rekening kas<select name=Rekening>${accountOptions(r.Rekening)}</select></label><label>Jumlah ${rupiahInput('Jumlah',r.Jumlah||'')}</label><label>Keterangan<input name=Nama required maxlength=100 value="${esc(r.Nama||'')}" placeholder="Contoh • Makan siang"></label><label>Sumber atau kategori<select name=Kategori>${categoryInput(r)}</select></label><label>Tanggal<input name=Tanggal type=date min=0001-01-01 max=9999-12-31 required value="${r.Tanggal}"></label><button class="wide primary">Simpan transaksi</button></form>`+(i>=0?wide('Hapus transaksi','removeRow('+i+')','out'):''))
 }
 function removeRow(i){if(confirm('Hapus transaksi ini?'))save({rows:rows().filter((_,j)=>j!==i)})}
 function valid(r){return /^\d{4}-\d\d-\d\d$/.test(r.Tanggal)&&date(r.Tanggal).toLocaleDateString('sv-SE')===r.Tanggal&&['Pengeluaran','Pemasukan'].includes(r.Jenis)&&Number.isSafeInteger(r.Jumlah)&&r.Jumlah>0&&[r.Nama,r.Kategori].every(v=>v?.trim()&&!/^[=+@-]/.test(v.trim()))}
-function submitRow(f,i){let r=Object.fromEntries(new FormData(f));r.Jumlah=+r.Jumlah;if(!valid(r))return alert('Periksa isian. Nama dan kategori tidak boleh diawali = + - @');let a=[...rows()];if(i<0)a.unshift(r);else a[i]=r;save({rows:a})}
+function submitRow(f,i){let r=Object.fromEntries(new FormData(f));r.Jumlah=rupiahValue(r.Jumlah);if(!valid(r))return alert('Periksa isian. Nama dan kategori tidak boleh diawali = + - @');let a=[...rows()];if(i<0)a.unshift(r);else a[i]=r;save({rows:a})}
 const columns=['Tanggal','Nama','Kategori','Jenis','Jumlah','Rekening'],csv=cashCSV
 async function save(change){
 if(source)return

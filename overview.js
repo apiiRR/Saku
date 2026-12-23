@@ -35,10 +35,10 @@ function summaryBudget(k){
  return btn(`<div class=row><h3>Anggaran belanja</h3><b>${pct}%</b></div><small>${rangeText(k)}</small>${bar(pct)}<div class=row><small>${rp(used)} dari ${rp(max)}</small>${I('chevron-right')}</div>`,'go(6)','box budget')
 }
 function editPlan(){
- modal('Anggaran '+title(),'<form onsubmit="event.preventDefault();storePlan(this)"><p>'+rangeText(m)+'</p>'+groups.map((g,i)=>'<label>'+g+' (Rp)<input type=number required min=0 max=99999999999999 name=target value="'+plan(m)[i]+'"></label>').join('')+'<button class="wide primary">Simpan anggaran</button></form>')
+ modal('Anggaran '+title(),'<form onsubmit="event.preventDefault();storePlan(this)"><p>'+rangeText(m)+'</p>'+groups.map((g,i)=>'<label>'+g+' '+rupiahInput('target',plan(m)[i])+'</label>').join('')+'<button class="wide primary">Simpan anggaran</button></form>')
 }
 function storePlan(f){
- let numbers=new FormData(f).getAll('target').map(Number)
+ let numbers=new FormData(f).getAll('target').map(rupiahValue)
  if(!numbers[1]&&!numbers[2])return alert('Isi batas kebutuhan atau keinginan.')
  save({plans:{...state.plans,[m]:numbers}})
 }

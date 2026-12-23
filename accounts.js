@@ -23,10 +23,10 @@ function showAccount(i){
 }
 function accountForm(i=-1){
  let a=accounts()[i]
- modal(a?'Edit rekening':'Tambah rekening',`<form onsubmit="event.preventDefault();storeAccount(this,${i})"><label>Nama rekening<input required name=acc maxlength=40 placeholder="Misalnya BCA atau Tunai" value="${esc(a?.name||'')}"></label><label>Saldo awal (Rp)<input type=number required name=initial min=0 max=99999999999999 value="${a?.opening??0}"></label><small>Masukkan saldo sebelum transaksi pertama. Saldo awal tidak dihitung sebagai pemasukan.</small><button class="wide primary">Simpan rekening</button></form>${a?wide('Hapus rekening','dropAccount('+i+')','out'):''}`)
+ modal(a?'Edit rekening':'Tambah rekening',`<form onsubmit="event.preventDefault();storeAccount(this,${i})"><label>Nama rekening<input required name=acc maxlength=40 placeholder="Misalnya BCA atau Tunai" value="${esc(a?.name||'')}"></label><label>Saldo awal ${rupiahInput('initial',a?.opening??0)}</label><small>Masukkan saldo sebelum transaksi pertama. Saldo awal tidak dihitung sebagai pemasukan.</small><button class="wide primary">Simpan rekening</button></form>${a?wide('Hapus rekening','dropAccount('+i+')','out'):''}`)
 }
 function storeAccount(f,i){
- let name=f.acc.value.trim(),opening=Number(f.initial.value),a=[...accounts()],old=a[i]?.name
+ let name=f.acc.value.trim(),opening=rupiahValue(f.initial.value),a=[...accounts()],old=a[i]?.name
  if(!okName(name)||a.some((v,j)=>i!==j&&v.name.toLowerCase()===name.toLowerCase()))return alert('Gunakan nama rekening unik tanpa awalan = + @ -')
  a[i<0?a.length:i]={name,opening}
  save({accounts:a,rows:rows().map(r=>r.Rekening===old?{...r,Rekening:name}:r),moves:state.moves.map(t=>({...t,from:t.from===old?name:t.from,to:t.to===old?name:t.to}))})
@@ -41,7 +41,7 @@ function transferForm(){
  modal('Pindah dana',`<form onsubmit="event.preventDefault();moveCash(this)"><label>Dari<select name=src>${accountOptions()}</select></label><label>Ke<select name=dest>${accountOptions(accounts()[1].name)}</select></label><label>Jumlah (Rp)${amountField()}</label><button class="wide primary">Pindahkan</button></form>`)
 }
 function moveCash(f){
- let from=f.src.value,to=f.dest.value,amount=Number(f.amount.value)
+ let from=f.src.value,to=f.dest.value,amount=rupiahValue(f.amount.value)
  if(from===to||amount>cashBalance(accounts()[f.src.selectedIndex]))return alert('Pilih rekening berbeda dan pastikan saldo cukup.')
  save({moves:[{from,to,amount,date:today},...state.moves]})
 }

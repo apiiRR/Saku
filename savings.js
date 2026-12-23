@@ -32,7 +32,7 @@ function detail(i){
 function dropPot(i){
  if(confirm('Hapus pos beserta seluruh riwayatnya?')){chosen=-1;save({pots:pots().filter((_,j)=>i!==j)})}
 }
-function amountField(value=''){return `<input type=number min=1 max=99999999999999 required name=amount inputmode=numeric value="${value}" placeholder="0">`}
+function amountField(value=''){return rupiahInput('amount',value)}
 function potForm(i=-1){
  modal(i<0?'Buat pos tabungan':'Ubah nama pos',`<form onsubmit="event.preventDefault();storePot(this,${i})"><label>Nama pos<input name=titleText maxlength=40 required placeholder="Misalnya Emas" value="${esc(pots()[i]?.name||'')}"></label><button class="primary wide">Simpan pos</button></form>`)
 }
@@ -59,7 +59,7 @@ function storeMove(f,sign,i,j){
  if(f){
  let p=a[+f.pos.value]
  
- p.log.unshift({date:f.when.value,value:sign*Number(f.amount.value)})
+ p.log.unshift({date:f.when.value,value:sign*rupiahValue(f.amount.value)})
  }
  if(!a.every(positive))return alert('Saldo pos tidak cukup pada tanggal tersebut atau setelahnya.')
  chosen=f?+f.pos.value:i

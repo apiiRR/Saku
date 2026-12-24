@@ -9,8 +9,49 @@ function configureWriter(f){
  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(f.endpoint.value)||f.access.value.length<32)return alert('Periksa alamat layanan dan kunci akses.')
  localStorage.setItem(writeConfigKey(),JSON.stringify({url:f.endpoint.value,key:f.access.value}));render();toast('Koneksi penulisan tersimpan')
 }
-let sending=false,watchTimer=0,pingID=''
-function pendingIncome(){try{return JSON.parse(localStorage.getItem(pendingKey()))}catch{return null}}
+const jobsKey=()=>sourceKey+':jobs:'+source
+let jobs=[],activeJobId='',watchTimer=0,pingID='',workerOpen=false
+const jobBusy=j=>['queued','sending'].includes(j.status)
+const jobProblem=j=>['failed','uncertain'].includes(j.status)
+function persistJobs(){
+ const unfinished=jobs.filter(j=>j.status!=='success'),finished=jobs.filter(j=>j.status==='success').slice(-10)
+ jobs=[...unfinished,...finished].sort((a,b)=>a.createdAt-b.createdAt)
+ localStorage.setItem(jobsKey(),JSON.stringify(jobs))
+}
+function resumeJobs(){
+ try{jobs=JSON.parse(localStorage.getItem(jobsKey()))||[];if(!Array.isArray(jobs))jobs=[]}catch{jobs=[]}
+ const legacy=(()=>{try{return JSON.parse(localStorage.getItem(pendingKey()))}catch{return null}})()
+ if(legacy?.id&&!jobs.some(j=>j.id===legacy.id))jobs.push({...legacy,status:'uncertain',error:'Kiriman lama belum terkonfirmasi. Periksa Saku - Response sebelum mencoba ulang.',createdAt:Date.now()})
+ jobs.forEach(j=>{if(j.status==='sending'){j.status='uncertain';j.error='Aplikasi ditutup saat mengirim. Periksa Saku - Response sebelum mencoba ulang.'}})
+ try{persistJobs();if(legacy)localStorage.removeItem(pendingKey())}catch{}
+ updateWorkerUI();processQueue()
+}
+const workerGlyph='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>'
+function workerControl(){
+ const busy=jobs.filter(jobBusy).length,problems=jobs.filter(jobProblem).length,latest=jobs.at(-1)
+ const state=busy?'working':problems?'problem':latest?.status==='success'?'done':'idle'
+ const label=busy?busy+' transaksi diproses':problems?problems+' transaksi perlu diperiksa':latest?.status==='success'?'Transaksi terakhir berhasil':'Belum ada proses transaksi'
+ return `<button id="workerControl" class="workerButton ${state}" type=button aria-label="${label}" title="Proses transaksi" onclick="toggleWorker()">${workerGlyph}${busy||problems?'<span class=workerCount>'+Math.min(9,busy+problems)+'</span>':state==='done'?'<span class=workerCheck>✓</span>':''}</button>`
+}
+const workerStateText=j=>({queued:'Menunggu giliran',sending:'Mengirim ke Sheets…',uncertain:'Belum terkonfirmasi',failed:'Gagal',success:'Berhasil'})[j.status]||'Perlu diperiksa'
+function workerPanelContent(){
+ const cards=[...jobs].reverse().map(j=>`<article class="workerJob ${j.status}"><div class=row><b>${esc(j.kind)}</b><span>${workerStateText(j)}</span></div><p>${esc(j.description||'Transaksi')} · ${rp(j.amount||0)}</p><small>${esc(j.date||'')}${j.error?' · '+esc(j.error):''}</small>${jobProblem(j)?`<button class="workerRetry" onclick="retryJob('${j.id}')">Coba lagi dengan ID yang sama</button>`:''}</article>`).join('')
+ return `<div class="row workerTitle"><h3>Proses transaksi</h3><button aria-label="Tutup proses" onclick="toggleWorker()">${I('x')}</button></div>${cards||'<p>Belum ada transaksi yang dikirim.</p>'}${jobs.some(j=>j.status==='success')?'<button class="workerClear" onclick="clearCompletedJobs()">Bersihkan yang selesai</button>':''}`
+}
+function updateWorkerUI(){
+ const current=document.querySelector('#workerControl')
+ if(current)current.outerHTML=workerControl()
+ const panel=document.querySelector('#workerPanel')
+ if(panel){panel.hidden=!workerOpen;if(workerOpen)panel.innerHTML=workerPanelContent()}
+}
+function toggleWorker(){workerOpen=!workerOpen;updateWorkerUI()}
+function clearCompletedJobs(){jobs=jobs.filter(j=>j.status!=='success');persistJobs();updateWorkerUI()}
+function enqueueJob(item){
+ const job={...item,status:'queued',error:'',createdAt:Date.now()}
+ jobs.push(job)
+ try{persistJobs()}catch(error){jobs=jobs.filter(j=>j!==job);throw Error('Penyimpanan browser penuh. Foto atau transaksi belum dikirim.')}
+ updateWorkerUI();processQueue()
+}
 function beginIncome(){beginEntry('Pemasukan')}
 function beginExpense(){beginEntry('Pengeluaran')}
 function beginTransfer(){beginEntry('Pemindahan Dana')}
@@ -29,11 +70,9 @@ function formatRupiahInput(input){
 const rupiahInput=(name,value='',required=true)=>`<span class="currencyInput"><span>Rp</span><input ${required?'required':''} name="${name}" type=text inputmode=numeric autocomplete=off maxlength=18 value="${value===''?'':Number(value).toLocaleString('id-ID')}" placeholder="0" oninput="formatRupiahInput(this)"></span>`
 function beginTransaction(){
  if(!live)return beginLocalTransaction()
- if(pendingIncome())return showPending()
  modal('Catat transaksi',wide('↙ Pemasukan','beginIncome()','primary')+wide('↗ Pengeluaran','beginExpense()')+wide('◈ Tabungan','beginSaving()')+wide('⇄ Pemindahan Dana','beginTransfer()'))
 }
 function beginEntry(kind){
- if(pendingIncome())return showPending()
  const transfer=kind==='Pemindahan Dana',expense=kind==='Pengeluaran',saving=kind==='Tabungan'
  const banks=state.refs[0].filter(k=>channelKey(k)!=='bri'),methods=expense?[...new Set([...banks,...state.refs[1]])]:transfer?[...new Set([...banks,'Tabungan Tunai'])]:banks
  const opts=a=>a.map(k=>'<option>'+esc(k)+'</option>').join('')
@@ -52,7 +91,7 @@ async function encodeReceipt(file){
  }finally{image.close()}
 }
 async function sendIncome(f){
- if(sending||f.dataset.preparing)return
+ if(f.dataset.preparing)return
  const c=writerConfig()
  if(!c.url||!c.key){$('#sendState').textContent='Layanan penulisan belum terhubung. Isian belum dikirim.';return}
  const item={kind:f.kind.value,date:f.when.value,category:f.category?.value||'Pemindahan Dana',description:f.description.value.trim(),account:f.account.value,amount:rupiahValue(f.amount.value),id:crypto.randomUUID()}
@@ -64,7 +103,7 @@ async function sendIncome(f){
  f.dataset.preparing='1';f.querySelector('button').disabled=true
  try{
  item.attachment=await encodeReceipt(f.photo?.files[0])
- localStorage.setItem(pendingKey(),JSON.stringify(item));transmitIncome(item)
+ enqueueJob(item);d.close();toast('Transaksi sedang diproses di latar.')
  }catch(error){$('#sendState').textContent=error.message||'Gagal menyiapkan kiriman.';delete f.dataset.preparing;f.querySelector('button').disabled=false}
 }
 function testWriter(){
@@ -73,37 +112,49 @@ function testWriter(){
 }
 function postWriter(item){
  const c=writerConfig()
- let frame=document.querySelector('#sakuWriter')
- if(frame)frame.remove()
- frame=document.createElement('iframe');frame.id=frame.name='sakuWriter';frame.hidden=true;document.body.append(frame)
+ document.querySelector('#sakuWriter-'+item.id)?.remove()
+ const frame=document.createElement('iframe');frame.id=frame.name='sakuWriter-'+item.id;frame.hidden=true;document.body.append(frame)
  const form=document.createElement('form');form.method='POST';form.action=c.url;form.target=frame.name;form.hidden=true
  const input=document.createElement('input');input.name='payload';input.value=JSON.stringify({...item,key:c.key,origin:location.origin});form.append(input);document.body.append(form);form.submit();form.remove()
 }
-function transmitIncome(item){
- if(sending)return
- sending=true;showPending()
- postWriter(item)
+function processQueue(){
+ if(activeJobId)return
+ const job=jobs.find(j=>j.status==='queued')
+ if(!job)return
+ activeJobId=job.id;job.status='sending';job.error='';persistJobs();updateWorkerUI()
+ try{postWriter(job)}catch(error){finishJob(job.id,false,error.message||'Gagal mengirim.');return}
  clearTimeout(watchTimer)
- watchTimer=setTimeout(()=>{sending=false;showPending('Belum ada konfirmasi. Periksa koneksi sebelum mencoba kiriman yang sama.')},45000)
+ watchTimer=setTimeout(()=>{
+  if(activeJobId!==job.id)return
+  activeJobId='';job.status='uncertain';job.error='Belum ada konfirmasi. Periksa Saku - Response sebelum mencoba ulang.';persistJobs();updateWorkerUI();processQueue()
+ },45000)
 }
-function showPending(message='Kiriman sedang diproses melalui Saku - Response.'){
- modal('Status transaksi','<p role=status>'+esc(message)+'</p>'+(!sending?wide('Coba kiriman yang sama','retryIncome()'):'')+'<small>ID yang sama dipakai untuk mencegah kiriman ganda.</small>')
+function finishJob(id,ok,message=''){
+ const job=jobs.find(j=>j.id===id)
+ if(!job)return
+ if(activeJobId===id){activeJobId='';clearTimeout(watchTimer)}
+ document.querySelector('#sakuWriter-'+id)?.remove()
+ job.status=ok?'success':'failed';job.error=message
+ if(ok)delete job.attachment
+ persistJobs();updateWorkerUI();toast(ok?(message||'Transaksi berhasil dicatat.'):(message||'Transaksi gagal. Buka ikon proses.'))
+ processQueue()
+ if(ok){refreshSheet();setTimeout(()=>{if(!document.hidden&&!d.open)refreshSheet()},4000)}
 }
-function retryIncome(){const item=pendingIncome();if(item)transmitIncome(item)}
+function retryJob(id){
+ const job=jobs.find(j=>j.id===id)
+ if(!job||!jobProblem(job))return
+ job.status='queued';job.error='';persistJobs();updateWorkerUI();processQueue()
+}
 function checkIncoming(){}
 function scheduleWatch(){}
 window.addEventListener('message',async event=>{
- const data=event.data,pending=pendingIncome()
- if(/^https:\/\/[-a-z0-9.]+\.googleusercontent\.com$/.test(event.origin)&&data?.type==='saku-income'&&pingID&&data.id===pingID){pingID='';const message=data.ok?'Koneksi penulisan berhasil':data.error||'Koneksi gagal';if($('#writerCheck'))$('#writerCheck').textContent=message;toast(message);return}
- if(!/^https:\/\/[-a-z0-9.]+\.googleusercontent\.com$/.test(event.origin)||!data||data.type!=='saku-income'||!pending||data.id!==pending.id||!document.querySelector('#sakuWriter'))return
- sending=false;clearTimeout(watchTimer)
- if(!data.ok){showPending(data.error||'Gagal menyimpan.');return}
- localStorage.removeItem(pendingKey());d.close();toast(data.error||'Transaksi tercatat. Memperbarui data…')
- await refreshSheet()
- setTimeout(()=>{if(!document.hidden&&!d.open)refreshSheet()},4000)
+ const data=event.data,validOrigin=/^https:\/\/[-a-z0-9.]+\.googleusercontent\.com$/.test(event.origin)
+ if(validOrigin&&data?.type==='saku-income'&&pingID&&data.id===pingID){pingID='';document.querySelector('#sakuWriter-'+data.id)?.remove();const message=data.ok?'Koneksi penulisan berhasil':data.error||'Koneksi gagal';if($('#writerCheck'))$('#writerCheck').textContent=message;toast(message);return}
+ if(!validOrigin||!data||data.type!=='saku-income'||!jobs.some(j=>j.id===data.id)||!document.querySelector('#sakuWriter-'+data.id))return
+ finishJob(data.id,!!data.ok,data.error||'')
 })
 function incomePrompt(){
  const expense=page===12,label=expense?'Pengeluaran':'Pemasukan',action=expense?'beginExpense()':'beginIncome()'
- return `<section class="box intake"><div class=row><h3>${I(expense?'arrow-up-right':'arrow-down-left')} ${label}</h3>${btn(pendingIncome()?'Periksa kiriman':'＋ '+label,pendingIncome()?'showPending()':action,'primary')}</div><small>Catat transaksi dan pilih tanggal langsung di Saku.</small></section>`
+ return `<section class="box intake"><div class=row><h3>${I(expense?'arrow-up-right':'arrow-down-left')} ${label}</h3>${btn('＋ '+label,action,'primary')}</div><small>Catat transaksi dan pilih tanggal langsung di Saku.</small></section>`
 }
 function resumeSync(){if(source&&!document.hidden&&!loading){clearTimeout(resumeSync.timer);resumeSync.timer=setTimeout(()=>{refreshSheet();scheduleWatch()},350)}}

@@ -13,13 +13,13 @@ const art=[
 pages.push('Tabungan','Kas Harian','Aset','Key','Pemasukan','Pengeluaran')
 function render(){
 $("nav").hidden=false
-if(source&&!live){main.innerHTML='<h1>Saku</h1>'+linkPanel();$('nav').hidden=true;return}
+if(source&&!live){main.innerHTML='<header><h1>Saku</h1>'+workerControl()+'</header>'+linkPanel();$('nav').hidden=true;updateWorkerUI();return}
 
 let a=period()
 let syncNote=live?statusLine():''
-let s=page?'<header>'+btn(I('chevron-left'),page===10?'go(4)':'go(0)','')+'<h1>'+pages[page]+'</h1><span style="width:44px"></span></header>':''
+let s=page?'<header>'+btn(I('chevron-left'),page===10?'go(4)':'go(0)','')+'<h1>'+pages[page]+'</h1>'+workerControl()+'</header>':''
 if([1,3,5,6].includes(page))s+='<div class=flex>'+btn(I('chevron-left'),'shift(-1)','')+'<h3>'+title()+'</h3>'+btn(I('chevron-right'),'shift(1)','')+'</div>'
-if(!page)s=`<header class=homeHeader><div><h1>Halo, ${esc(state.name)}!</h1><small>${fmt(today,{dateStyle:'full'})}${live?' · '+esc(lastRead):''}</small></div><button class=refreshHome type=button aria-label="Perbarui data Google Sheets" title="Perbarui Google Sheets" onclick="homeRefresh()" ${loading?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6"/><path d="M20 4v7h-7"/></svg></button></header>
+if(!page)s=`<header class=homeHeader><div><h1>Halo, ${esc(state.name)}!</h1><small>${fmt(today,{dateStyle:'full'})}${live?' · '+esc(lastRead):''}</small></div><div class=headerActions>${workerControl()}<button class=refreshHome type=button aria-label="Perbarui data Google Sheets" title="Perbarui Google Sheets" onclick="homeRefresh()" ${loading?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6"/><path d="M20 4v7h-7"/></svg></button></div></header>
 <section class="hero homeTotal"><img src=cat.svg alt=""><div>Saldo Kas Harian ${btn(I(hide?'eye-off':'eye'),'hide=!hide;render()').replace('<button ', '<button aria-label="'+(hide?'Tampilkan saldo':'Sembunyikan saldo')+'" ')}</div><div class=money>${rp(cashTotal())}</div>
 <small class="cashCount">${I('wallet')} ${cashAccounts().length} rekening kas</small></section>
 ${homeCash()}
@@ -43,6 +43,7 @@ if(page===9)drawSavings()
 $('nav').innerHTML=['house','history','plus','chart-pie','settings'].map((k,i)=>btn(I(k)+(i===2?'':pages[i]),i===2?'beginTransaction()':'go('+i+')',i===2?'add':page===i?'active':'')).join('')
 $('nav .add').hidden=[5,11,12].includes(page)
 $('nav .add').ariaLabel=live?'Catat transaksi':[7,9].includes(page)?'Catat tabungan':'Tambah transaksi'
+updateWorkerUI()
 }
 function modal(t,s){d.innerHTML='<div class=row><h3>'+t+'</h3>'+btn(I('x'),'d.close()')+'</div>'+s;d.showModal()}
 async function homeRefresh(){if(!source){toast('Hubungkan Google Sheets di Pengaturan.');return}if(loading)return;await refreshSheet();toast(errorText||'Data Google Sheets diperbarui.')}
@@ -75,4 +76,5 @@ initCash()
 setupOverview()
 render()
 startSource()
+resumeJobs()
 if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js')

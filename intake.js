@@ -96,13 +96,13 @@ async function encodeReceipt(file){
   if(!width||!height)throw Error('Foto tidak dapat dibaca. Pilih foto lain.')
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
   if(!ctx)throw Error('Browser tidak dapat menyiapkan foto.')
-  for(const maxSide of [1600,1400,1200,1000,800]){
+  for(const maxSide of [1600,1400,1200,1000,800,700,600]){
    const scale=Math.min(1,maxSide/width,maxSide/height)
    canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale))
    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height)
-   for(const quality of [.82,.72,.62,.5]){
+   for(const quality of [.82,.72,.62,.5,.4]){
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality))
-    if(blob&&blob.type==='image/jpeg'&&blob.size<=1100000){
+    if(blob&&blob.type==='image/jpeg'&&blob.size<=450000){
      return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Foto gagal disiapkan.'));reader.readAsDataURL(blob)})
     }
    }
@@ -136,7 +136,10 @@ function postWriter(item){
  document.querySelector('#sakuWriter-'+item.id)?.remove()
  const frame=document.createElement('iframe');frame.id=frame.name='sakuWriter-'+item.id;frame.hidden=true;document.body.append(frame)
  const form=document.createElement('form');form.method='POST';form.action=c.url;form.target=frame.name;form.hidden=true
- const input=document.createElement('input');input.name='payload';input.value=JSON.stringify({...item,key:c.key,origin:location.origin});form.append(input);document.body.append(form);form.submit();form.remove()
+ for(const [name,value] of [['origin',location.origin],['requestId',item.id],['payload',JSON.stringify({...item,key:c.key,origin:location.origin})]]){
+  const input=document.createElement('input');input.name=name;input.value=value;form.append(input)
+ }
+ document.body.append(form);form.submit();form.remove()
 }
 function processQueue(){
  if(activeJobId)return

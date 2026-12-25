@@ -73,7 +73,18 @@ function beginTransaction(){
  if(!live)return beginLocalTransaction()
  modal('Catat transaksi',wide('↙ Pemasukan','beginIncome()','primary')+wide('↗ Pengeluaran','beginExpense()')+wide('◈ Tabungan','beginSaving()')+wide('⇄ Pemindahan Dana','beginTransfer()'))
 }
-function beginEntry(kind){
+let keyReadBusy=false
+async function beginEntry(kind){
+ if(keyReadBusy)return
+ keyReadBusy=true
+ try{
+  toast('Memuat pilihan terbaru dari Key…')
+  const current=liveKeys(await readRange('🔑 Key','B7:J'))
+  state.keys=current.keys;state.refs=current.refs
+ }catch{
+  alert('Key terbaru belum dapat dibaca. Periksa koneksi lalu coba lagi agar pilihan input sesuai spreadsheet.')
+  return
+ }finally{keyReadBusy=false}
  const transfer=kind==='Pemindahan Dana',expense=kind==='Pengeluaran',saving=kind==='Tabungan'
  const banks=state.refs[0].filter(k=>channelKey(k)!=='bri'),methods=expense?[...new Set([...banks,...state.refs[1]])]:transfer?[...new Set([...banks,'Tabungan Tunai'])]:banks
  const opts=a=>a.map(k=>'<option>'+esc(k)+'</option>').join('')

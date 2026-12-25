@@ -18,6 +18,12 @@ function unpack(raw,plus){
  return {Tanggal:[year,String(+mo+1).padStart(2,'0'),day.padStart(2,'0')].join('-'),Nama:clean(r[plus?3:1]),Kategori:clean(r[2])||'Tanpa kategori',Rekening:clean(r[plus?5:3])||'Tanpa metode',Jumlah:jumlah,Jenis:plus?'Pemasukan':'Pengeluaran',Periode:plus?clean(r[1]):'',Extra:clean(r[plus?4:5])}
  })
 }
+function liveKeys(raw){
+ const col=i=>[...new Set(raw.map(r=>clean(r[i])).filter(Boolean))]
+ const refs=[col(0),col(8)],keys=[col(2),col(4),col(6)]
+ if(!refs[0].length||!keys[0].length)throw Error('Key belum lengkap')
+ return {refs,keys}
+}
 async function refreshSheet(){
  if(loading||!source)return
  loading=true
@@ -25,18 +31,17 @@ async function refreshSheet(){
  try{
  const income='✏️ Pemasukan',expense='✏️ Pengeluaran',saving='✏️ Tabungan'
  const [k,a,b,bankNames,bankAmounts,potNames,potAmounts,savedRows,fxRows,plans,report]=await Promise.all([...[['🔑 Key','B7:J'],[income,'B31:H'],[expense,'B9:G'],[income,'B8:I8'],[income,'B9:I9'],[saving,'B8:G8'],[saving,'B9:G9'],[saving,'B31:H'],['🗄️ Aset','B8:C8']].map(v=>readRange(...v)),readBudgets(),readReport()])
- const col=i=>[...new Set(k.map(r=>clean(r[i])).filter(Boolean))]
+ const {refs,keys}=liveKeys(k)
  const balances=(labels,nums)=>labels[0].flatMap((v,i)=>{
  if(!v)return []
  if(typeof nums[0][i]!=='number')throw Error()
  return [{name:clean(v),current:nums[0][i]}]
  })
- if(!col(0).length||!col(2).length)throw Error()
  const [sgd,converted]=fxRows[0]||[]
  if(!Number.isFinite(sgd)||!Number.isFinite(converted))throw Error('SGD')
  const savings=balances(potNames,potAmounts).filter(p=>!['emas','sgd','sdg'].includes(channelKey(p.name)))
  savings.push({name:'SGD',foreign:sgd,current:converted})
- const updated={savingEntries:unpack(savedRows,true).filter(r=>channelKey(r.Kategori)!=='emas').map(r=>({...r,Rekening:r.Rekening==='Tanpa metode'?'Sumber tidak tercatat':r.Rekening})),name:state.name,demo:false,keys:[col(2),col(4),col(6)],refs:[col(0),col(8)],accounts:balances(bankNames,bankAmounts),pots:savings.map(p=>({...p,log:[]})),rows:[...unpack(a,true),...unpack(b,false)],moves:[],plans,report,budgetLines:plans.lines,limit:1}
+ const updated={savingEntries:unpack(savedRows,true).filter(r=>channelKey(r.Kategori)!=='emas').map(r=>({...r,Rekening:r.Rekening==='Tanpa metode'?'Sumber tidak tercatat':r.Rekening})),name:state.name,demo:false,keys,refs,accounts:balances(bankNames,bankAmounts),pots:savings.map(p=>({...p,log:[]})),rows:[...unpack(a,true),...unpack(b,false)],moves:[],plans,report,budgetLines:plans.lines,limit:1}
  if(!updated.rows.length)throw Error()
  state=updated;file=null;live=true;checkIncoming();lastRead=new Date().toLocaleTimeString('id-ID');errorText=''
  }catch(e){errorText='Gagal membaca Google Sheets. Periksa koneksi, tautan dan izin baca.'}
@@ -65,10 +70,10 @@ function balancesPage(){
 async function readReport(){
  const tab='📊 Laporan'
  try{
-  const [data,monthCell,yearCell]=await Promise.all(['B17:O35','O2','O3'].map(range=>readRange(tab,range)))
+  const [data,monthCell,yearCell]=await Promise.all(['B17:O100','O2','O3'].map(range=>readRange(tab,range)))
   const monthNumber=Array.from({length:12},(_,i)=>new Date(2026,i,1).toLocaleString('id-ID',{month:'long'})).findIndex(v=>cleanBadge(v)===cleanBadge(clean(monthCell[0][0])))+1
   if(!monthNumber||!Number(yearCell[0][0]))return null
-  const entries=data.filter(r=>r[1]).map(r=>({group:clean(r[0]||r[4]),name:clean(r[1]),limit:Number(r[5])||0,spent:Number(r[7])||0,ratio:typeof r[13]==='number'?r[13]:null}))
+  const entries=data.filter(r=>r[1]&&['Kebutuhan','Keinginan'].includes(clean(r[0]||r[4]))).map(r=>({group:clean(r[0]||r[4]),name:clean(r[1]),limit:Number(r[5])||0,spent:Number(r[7])||0,ratio:typeof r[13]==='number'?r[13]:null}))
   return entries.length?{period:yearCell[0][0]+'-'+String(monthNumber).padStart(2,'0'),entries}:null
  }catch{return null}
 }
@@ -97,7 +102,7 @@ function liveReport(){
  const options=['Semua','Kebutuhan','Keinginan']
  let s='<small class=reportDate>'+rangeText(m)+'</small>'
  s+='<div class=reportTabs>'+options.map((v,i)=>'<button aria-pressed="'+(i===reportView)+'" onclick="reportView='+i+';render()">'+v+'</button>').join('')+'</div>'
- s+='<small class=reportSource>'+(direct?'Google Sheets · Laporan B16:O35':'Dihitung dari Anggaran dan Pengeluaran')+'</small>'
+ s+='<small class=reportSource>'+(direct?'Google Sheets · Laporan B16:O100':'Dihitung dari Anggaran dan Pengeluaran')+'</small>'
  const grouped=new Map()
  for(const entry of entries){
  const id=cleanBadge(entry.group)

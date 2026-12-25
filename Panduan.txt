@@ -59,3 +59,9 @@ Versi 27 menyamakan batas lampiran di browser dengan batas Apps Script. Foto bar
 
 Versi aplikasi di Pengaturan
 Pengaturan menampilkan versi aplikasi yang sedang dibuka. Saat dibuka di hosting, Saku membandingkannya dengan versi sw.js yang tersedia secara online dan memberi tahu jika pembaruan tersedia. Tombol Periksa pembaruan mengulangi pemeriksaan. Saat versi baru tersedia, selesaikan proses transaksi aktif, tutup PWA, lalu buka lagi. Mode lokal hanya menampilkan versi berkas lokal. Tombol perbarui di Beranda tetap khusus untuk data Sheets. Setiap rilis aplikasi perlu menaikkan nomor versi di app.js, index.html, dan sw.js secara bersamaan.
+
+Pesan kegagalan v29
+Jika Apps Script menolak kiriman, panel Proses transaksi terbuka otomatis dan menampilkan pesan yang dikembalikan server beserta ID kiriman. Jika server tidak membalas dalam 45 detik, panel menampilkan status Belum terkonfirmasi; periksa ID itu di Saku - Response sebelum mencoba ulang. Kesalahan saat menyiapkan foto ditampilkan di formulir. Label Selesai pada halaman Eksekusi Apps Script belum tentu berarti transaksi berhasil karena kesalahan yang ditangani di dalam fungsi tetap menghasilkan eksekusi Selesai.
+
+Folder foto yang dipilih
+Properti SAKU_PHOTO_FOLDER pada proyek Apps Script Saku telah diarahkan ke folder Drive “Lampiran (File responses)” yang dipilih pemilik. Foto Saku berikutnya memakai folder tersebut. Menyalin kode backend ke proyek lain perlu mengisi ulang properti folder di proyek tujuan. Izin file tetap mengikuti folder Drive; aplikasi tidak mengubah pengaturan berbagi.

@@ -24,6 +24,7 @@ function resumeJobs(){
  if(legacy?.id&&!jobs.some(j=>j.id===legacy.id))jobs.push({...legacy,status:'uncertain',error:'Kiriman lama belum terkonfirmasi. Periksa Saku - Response sebelum mencoba ulang.',createdAt:Date.now()})
  jobs.forEach(j=>{if(j.status==='sending'){j.status='uncertain';j.error='Aplikasi ditutup saat mengirim. Periksa Saku - Response sebelum mencoba ulang.'}else if(j.status==='preparing'){j.status='failed';j.error='Foto belum selesai disiapkan. Coba lagi.'}})
  try{persistJobs();if(legacy)localStorage.removeItem(pendingKey())}catch{}
+ if(jobs.some(jobProblem))workerOpen=true
  updateWorkerUI();processQueue()
 }
 const workerGlyph='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>'
@@ -35,7 +36,7 @@ function workerControl(){
 }
 const workerStateText=j=>({preparing:'Menyiapkan foto…',queued:'Menunggu giliran',sending:'Mengirim ke Sheets…',uncertain:'Belum terkonfirmasi',failed:'Gagal',success:'Berhasil'})[j.status]||'Perlu diperiksa'
 function workerPanelContent(){
- const cards=[...jobs].reverse().map(j=>`<article class="workerJob ${j.status}"><div class=row><b>${esc(j.kind)}</b><span>${workerStateText(j)}</span></div><p>${esc(j.description||'Transaksi')} · ${rp(j.amount||0)}</p><small>${esc(j.date||'')}${j.error?' · '+esc(j.error):''}</small>${jobProblem(j)?`<button class="workerRetry" onclick="retryJob('${j.id}')">Coba lagi dengan ID yang sama</button>`:''}</article>`).join('')
+ const cards=[...jobs].reverse().map(j=>`<article class="workerJob ${j.status}"><div class=row><b>${esc(j.kind)}</b><span>${workerStateText(j)}</span></div><p>${esc(j.description||'Transaksi')} · ${rp(j.amount||0)}</p><small>${esc(j.date||'')} · ID ${esc(j.id||'tidak tersedia')}</small>${j.error?`<p class=workerError role=alert>${esc(j.error)}</p>`:''}${jobProblem(j)?`<button class="workerRetry" onclick="retryJob('${j.id}')">Coba lagi dengan ID yang sama</button>`:''}</article>`).join('')
  return `<div class="row workerTitle"><h3>Proses transaksi</h3><button aria-label="Tutup proses" onclick="toggleWorker()">${I('x')}</button></div>${cards||'<p>Belum ada transaksi yang dikirim.</p>'}${jobs.some(j=>j.status==='success')?'<button class="workerClear" onclick="clearCompletedJobs()">Bersihkan yang selesai</button>':''}`
 }
 function updateWorkerUI(){
@@ -146,7 +147,7 @@ function processQueue(){
  clearTimeout(watchTimer)
  watchTimer=setTimeout(()=>{
   if(activeJobId!==job.id)return
-  activeJobId='';job.status='uncertain';job.error='Belum ada konfirmasi. Periksa Saku - Response sebelum mencoba ulang.';persistJobs();updateWorkerUI();processQueue()
+  activeJobId='';job.status='uncertain';job.error='Apps Script tidak mengirim balasan dalam 45 detik. Periksa status ID ini di Saku - Response sebelum mencoba ulang. Jika halaman Apps Script menampilkan masalah izin Drive, periksa otorisasi proyek Saku.';workerOpen=true;persistJobs();updateWorkerUI();toast('Transaksi belum terkonfirmasi. Buka rincian proses.');processQueue()
  },45000)
 }
 function finishJob(id,ok,message=''){
@@ -156,6 +157,7 @@ function finishJob(id,ok,message=''){
  document.querySelector('#sakuWriter-'+id)?.remove()
  job.status=ok?'success':'failed';job.error=message
  if(ok)delete job.attachment
+ if(!ok)workerOpen=true
  persistJobs();updateWorkerUI();toast(ok?(message||'Transaksi berhasil dicatat.'):(message||'Transaksi gagal. Buka ikon proses.'))
  processQueue()
  if(ok){refreshSheet();setTimeout(()=>{if(!document.hidden&&!d.open)refreshSheet()},4000)}

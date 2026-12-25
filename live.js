@@ -78,16 +78,19 @@ async function readReport(){
  }catch{return null}
 }
 let reportView=0
-function useSheetReport(){return state.report?.period===m&&m===currentCycle()&&m.startsWith('2026-')}
+function useSheetReport(){return state.report?.period===m}
 function reportRows(){
- if(useSheetReport())return state.report.entries
  const amounts=new Map()
  for(const r of rows())if(!inc(r)&&within(r.Tanggal,m)){
   const k=cleanBadge(r.Kategori)
   amounts.set(k,(amounts.get(k)||0)+r.Jumlah)
  }
- const categories=state.report?.entries||state.keys.slice(1,3).flatMap((a,i)=>a.map(name=>({group:groups[i+1],name})))
- return categories.map(({name,group})=>({name,group,limit:state.budgetLines?.[m]?.get(cleanBadge(name))??null,spent:amounts.get(cleanBadge(name))||0}))
+ const direct=useSheetReport()?new Map(state.report.entries.map(r=>[cleanBadge(r.group)+'|'+cleanBadge(r.name),r])):null
+ const categories=live?state.plans?.entries?.[m]||[]:state.keys.slice(1,3).flatMap((a,i)=>a.map(name=>({group:groups[i+1],name,limit:state.budgetLines?.[m]?.get(cleanBadge(name))??null})))
+ return categories.map(({name,group,limit})=>{
+  const fromReport=direct?.get(cleanBadge(group)+'|'+cleanBadge(name))
+  return {name,group,limit,spent:fromReport?.spent??amounts.get(cleanBadge(name))??0}
+ })
 }
 function usageCard({name,limit,spent,ratio}){
  const value=limit>0?(ratio??spent/limit):null
@@ -102,7 +105,7 @@ function liveReport(){
  const options=['Semua','Kebutuhan','Keinginan']
  let s='<small class=reportDate>'+rangeText(m)+'</small>'
  s+='<div class=reportTabs>'+options.map((v,i)=>'<button aria-pressed="'+(i===reportView)+'" onclick="reportView='+i+';render()">'+v+'</button>').join('')+'</div>'
- s+='<small class=reportSource>'+(direct?'Google Sheets · Laporan B16:O100':'Dihitung dari Anggaran dan Pengeluaran')+'</small>'
+ s+='<small class=reportSource>'+(direct?'Alokasi Anggaran · realisasi Laporan':'Alokasi Anggaran · realisasi Pengeluaran')+'</small>'
  const grouped=new Map()
  for(const entry of entries){
  const id=cleanBadge(entry.group)
@@ -196,26 +199,38 @@ function startSource(){
 }
 function redrawLive(){render()}
 function parseYears(data){
- const plans={lines:{},years:[],issues:[]}
+ const plans={lines:{},entries:{},years:[],issues:[]}
  const first=data[0]||[]
  first.forEach((title,start)=>{
   const yr=clean(title).match(/^anggaran\s+(20\d{2})\b/i)?.[1]
   if(!yr)return
   if(plans.years.includes(yr)){plans.issues.push('Ada dua tabel '+yr+'. Tabel pertama digunakan.');return}
-  const sums=data.filter(r=>clean(r[start]).toLowerCase()==='total')
-  if(sums.length<4||start+12>=first.length){plans.issues.push('Periksa 12 bulan dan empat baris Total untuk '+yr+'.');return}
+  const section=data.findIndex(r=>clean(r[start]).toLocaleLowerCase('id-ID').includes('daftar anggaran'))
+  if(section<0||start+12>=first.length){plans.issues.push('Periksa Daftar Anggaran dan 12 bulan untuk '+yr+'.');return}
+  const otherTotals=data.slice(0,section).filter(r=>cleanBadge(clean(r[start]))==='total')
+  const budget=[];let group=''
+  for(const row of data.slice(section+1)){
+   const name=clean(row[start]),label=cleanBadge(name)
+   if(label==='sub-total'||label==='sub-total anggaran')break
+   if(label==='kebutuhan'||label==='keinginan'){group=name;continue}
+   if(!group||!name||label==='total')continue
+   budget.push({group,name,values:Array.from({length:12},(_,i)=>{
+    const value=row[start+i+1]
+    return value===''||value===null||value===undefined?0:Number(value)
+   })})
+  }
+  if(!budget.some(r=>r.group==='Kebutuhan')||!budget.some(r=>r.group==='Keinginan')){plans.issues.push('Periksa kelompok Kebutuhan dan Keinginan untuk '+yr+'.');return}
   plans.years.push(yr)
   for(let i=1;i<=12;i++){
    const key=yr+'-'+String(i).padStart(2,'0')
    const lines=new Map()
-   for(const row of data){
-    const name=cleanBadge(clean(row[start]))
-    if(name&&!lines.has(name))lines.set(name,Number(row[start+i])||0)
-   }
+   const entries=budget.map(({group,name,values})=>({group,name,limit:values[i-1]}))
+   for(const {name,limit} of entries)lines.set(cleanBadge(name),limit)
+   plans.entries[key]=entries
    plans.lines[key]=lines
-   const n=sums.slice(0,4).map(r=>Number(r[start+i]||0))
-   if(n.every(Number.isFinite))plans[key]=[n[0],n[2],n[3],n[1]]
-   else plans.issues.push('Periksa nominal '+key+'.')
+   const sums=group=>entries.filter(r=>r.group===group).reduce((total,r)=>total+r.limit,0)
+   plans[key]=[Number(otherTotals[0]?.[start+i])||0,sums('Kebutuhan'),sums('Keinginan'),Number(otherTotals[1]?.[start+i])||0]
+   if(!entries.every(r=>Number.isFinite(r.limit)))plans.issues.push('Periksa nominal '+key+'.')
   }
  })
  return plans
@@ -232,23 +247,15 @@ function yearPanel(){
  return '<section class=box><h3>Anggaran tahunan</h3><div class=tags style="margin:12px 0">'+years.map(y=>btn(y,"go(6);m='"+y+"-'+m.slice(5);render()",'active')).join('')+'</div><small>'+(years.length?'Ketuk tahun untuk membuka anggaran.':'Belum ada tahun yang terbaca.')+' Salin tabel ke kanan, ubah judul di baris 6 menjadi Anggaran '+(Math.max(...years,Number(currentCycle().slice(0,4)))+1)+', pertahankan 12 bulan dan keempat baris Total.</small>'+issues.map(v=>'<p>'+esc(v)+'</p>').join('')+'</section>'
 }
 function sheetBudget(){
- const b=live?state.plans[m]:plan(m)
- const buckets=[new Map(),new Map(),new Map()]
- const keys=state.keys.slice(1,3).map(a=>new Set(a.map(cleanBadge)))
- for(const r of rows()){
-  if(inc(r)||!within(r.Tanggal,m))continue
-  const k=cleanBadge(r.Kategori),idx=keys.findIndex(set=>set.has(k))
-  const group=buckets[idx<0?2:idx]
-  group.set(r.Kategori,(group.get(r.Kategori)||0)+r.Jumlah)
+ const entries=live?state.plans?.entries?.[m]||[]:state.keys.slice(1,3).flatMap((a,i)=>a.map(name=>({group:groups[i+1],name,limit:state.budgetLines?.[m]?.get(cleanBadge(name))||0})))
+ let s='<small class=reportDate>'+rangeText(m)+'</small>'
+ if(!entries.length)return s+'<section class="box">Daftar anggaran untuk periode ini belum tersedia di tab Anggaran.</section>'+(live?statusLine():'')
+ for(const [group,icon] of [['Kebutuhan','house'],['Keinginan','heart']]){
+  const items=entries.filter(r=>r.group===group),total=items.reduce((sum,r)=>sum+r.limit,0)
+  s+='<section class="box budgetList"><div class="budgetListHeader"><span class="budgetListIcon">'+I(icon)+'</span><div><small>DAFTAR ANGGARAN</small><h2>'+group+'</h2><small>'+items.length+' pos</small></div><strong>'+rp(total)+'</strong></div>'
+  s+=items.map(({name,limit})=>'<div class="budgetLine"><span>'+esc(name)+'</span><strong>'+rp(limit)+'</strong></div>').join('')+'</section>'
  }
- let s='<small style="text-align:center">'+rangeText(m)+'</small>'+head('Rencana anggaran',live?'':btn('Atur target','editPlan()'))
- s+=b?'<section class="box list">'+metrics(['Pendapatan','Kebutuhan','Keinginan','Tabungan'],b)+'</section>':'<section class=box>Anggaran periode ini belum tersedia.</section>'
- s+=head('Pengeluaran per kategori')
- return s+buckets.map((group,i)=>{
-  if(i===2&&!group.size)return ''
-  const sorted=[...group].sort((a,b)=>b[1]-a[1])
-  return '<section class="box spending"><h3>'+I(['house','heart','wallet'][i])+' '+['Kebutuhan','Keinginan','Belum dikelompokkan'][i]+'</h3>'+(group.size?metrics(sorted.map(x=>x[0]),sorted.map(x=>x[1])):'<small>Belum ada pengeluaran.</small>')+'</section>'
- }).join('')
+ return s+(live?statusLine():'')
 }
 const assetStyles={
  reksadana:['#d2efe3','#185546','chart-pie'],

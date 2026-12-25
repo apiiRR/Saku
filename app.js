@@ -1,6 +1,30 @@
 const $=s=>document.querySelector(s),main=$('main'),d=$('dialog'),I=k=>icons[k],esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),date=t=>new Date(t+'T12:00'),fmt=(t,o)=>date(t).toLocaleDateString('id-ID',o),today=new Date().toLocaleDateString('sv-SE'),month=today.slice(0,7),cats=['Makanan','Transportasi','Belanja','Gaji','Tagihan','Hiburan','Hadiah','Lainnya'],symbols=['utensils','car','shopping-bag','briefcase','zap','coffee','gift','wallet'],colors=['#ffe1b5','#cdeaf4','#e5dafb','#cdecc5','#fff2b5','#ffd7cc'],pages=['Beranda','Riwayat','Tambah','Laporan','Pengaturan','Kalender','Anggaran'],key='saku1'
 let state=JSON.parse(localStorage.getItem(key))||{name:'Rafi',limit:4000000,demo:true,rows:['Makan siang','Ojek online','Belanja bulanan','Bayar listrik','Kopi susu','Gaji bulanan'].map((Nama,i)=>({demo:true,Nama,Tanggal:i<2?today:month+'-01',Kategori:cats[[0,1,2,4,5,3][i]],Jenis:i===5?'Pemasukan':'Pengeluaran',Jumlah:[35000,20000,1650000,350000,25000,8500000][i]}))},page=0,m=month,day=today,hide=false,file,last,timer
 const rows=()=>state.rows,inc=r=>r.Jenis==='Pemasukan',sum=a=>a.reduce((n,r)=>n+r.Jumlah,0),rp=n=>hide?'••••••':'Rp'+n.toLocaleString('id-ID'),period=()=>rows().filter(r=>r.Tanggal.startsWith(m)),title=()=>fmt(m+'-01',{month:'long',year:'numeric'}),btn=(s,f,c='plain')=>`<button class="${c}" onclick="${f}">${s}</button>`,wide=(s,f,c='')=>btn(s,f,'wide '+c),bar=p=>`<div class=track><div style="width:${Math.min(100,p)}%"></div></div>`,head=(s,t='')=>'<div class=flex><h2>'+s+'</h2>'+t+'</div>',empty='<p>Belum ada transaksi.</p>'
+const appVersion=28
+let versionChecked=false,versionBusy=false,versionMessage='Memeriksa versi terbaru…'
+function versionPanel(){
+ const local=['','localhost','127.0.0.1'].includes(location.hostname)
+ return `<section class="box versionPanel"><div class=row><div><small>VERSI APLIKASI</small><h3>Saku v${appVersion}</h3></div><span class=versionBadge>v${appVersion}</span></div><p id=versionStatus role=status>${local?'Mode lokal · cek versi terbaru di GitHub Pages.':esc(versionMessage)}</p>${local?'':`<button id=versionCheck class="wide" type=button onclick="checkAppVersion(true)" ${versionBusy?'disabled':''}>Periksa pembaruan</button>`}</section>`
+}
+async function checkAppVersion(force=false){
+ if(versionBusy||(!force&&versionChecked)||['','localhost','127.0.0.1'].includes(location.hostname))return
+ versionBusy=true
+ const status=$('#versionStatus'),button=$('#versionCheck')
+ if(status)status.textContent='Memeriksa versi terbaru…'
+ if(button)button.disabled=true
+ try{
+  const response=await fetch(new URL('sw.js?version_check='+Date.now(),location.href),{cache:'no-store'})
+  if(!response.ok)throw Error()
+  const match=(await response.text()).match(/nameCache\s*=\s*['"]saku-v(\d+)['"](?:\s|;|$)/)
+  if(!match)throw Error()
+  const latest=Number(match[1])
+  versionMessage=latest>appVersion?`Pembaruan v${latest} tersedia. Selesaikan proses transaksi, lalu tutup dan buka ulang PWA.`:latest===appVersion?'Aplikasi sudah versi terbaru.':`Berkas online v${latest} lebih lama daripada aplikasi ini.`
+ }catch{versionMessage='Belum bisa memeriksa versi online. Pastikan internet aktif, lalu coba lagi.'}
+ versionBusy=false;versionChecked=true
+ if(status)status.textContent=versionMessage
+ if(button)button.disabled=false
+}
 function toast(s){$('#toast').textContent=s;$('#toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('#toast').hidden=true,3500)}
 function go(i){if(i!==page)resetLedger();page=i;m=[0,3,6].includes(i)?currentCycle():month;day=today;render();window.scrollTo(0,0)}
 function shift(n){if(page===1)resetLedger();let a=date(m+'-01');a.setMonth(a.getMonth()+n);m=a.toLocaleDateString('sv-SE').slice(0,7);day=m===month?today:m+'-01';render()}
@@ -30,6 +54,7 @@ if(page===3)s+=liveReport()
 if(page===6)s+=sheetBudget()
 if(page===9)s+=savingsOverview()
 if(page===10)s+=live?liveKey():keyPage()
+if(page===4)s+=versionPanel()
 if(page===4&&live)s+=formPanel()+yearPanel()
 if(page===4)s+=wide('Key · Daftar acuan','go(10)','primary')+linkPanel()
 if(!live&&page===4)s+='<section class=box>Nama panggilan<input maxlength=18 id=nick value="'+esc(state.name)+'">'+wide('Simpan nama','rename()')+'</section><section class=box><h3>Spreadsheet CSV</h3><p>'+(file?'Terhubung ke '+esc(file.name):'Data tersimpan di browser. Impor mengganti seluruh transaksi. Simpan cadangan terlebih dahulu.')+'</p>'+wide('Unduh CSV','download()','primary')+(file?wide('Putuskan koneksi','file=null;render()'):wide('Impor CSV','pick.click()')+'<input hidden style="display:none" type=file id=pick accept=".csv" onchange="readCSV(this.files[0])">'+(window.showSaveFilePicker?wide('Hubungkan CSV untuk simpan otomatis','connect()'):'<small>Gunakan Chrome desktop untuk menyimpan otomatis ke file CSV.</small>'))+'<small>Kolom wajib • Tanggal (YYYY-MM-DD), Nama, Kategori, Jenis (Pemasukan/Pengeluaran), Jumlah (rupiah bulat positif). Kolom Rekening opsional.</small></section>'
@@ -44,6 +69,7 @@ $('nav').innerHTML=['house','history','plus','chart-pie','settings'].map((k,i)=>
 $('nav .add').hidden=[5,11,12].includes(page)
 $('nav .add').ariaLabel=live?'Catat transaksi':[7,9].includes(page)?'Catat tabungan':'Tambah transaksi'
 updateWorkerUI()
+if(page===4)checkAppVersion()
 }
 function modal(t,s){d.innerHTML='<div class=row><h3>'+t+'</h3>'+btn(I('x'),'d.close()')+'</div>'+s;d.showModal()}
 async function homeRefresh(){if(!source){toast('Hubungkan Google Sheets di Pengaturan.');return}if(loading)return;await refreshSheet();toast(errorText||'Data Google Sheets diperbarui.')}

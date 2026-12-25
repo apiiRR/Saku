@@ -56,3 +56,6 @@ Setelah menekan Simpan, formulir ditutup dan transaksi diproses di latar. Ikon d
 
 Perbaikan lampiran foto
 Versi 27 menyamakan batas lampiran di browser dengan batas Apps Script. Foto baru dan lampiran dari kiriman yang dicoba ulang dikompresi ulang sebelum dikirim. Jika proses gagal sebelum mencapai tab Saku - Response, periksa pesan pada ikon proses di kanan atas. Apps Script menandai eksekusi doPost sebagai Selesai walaupun fungsi mengembalikan pesan penolakan yang ditangani aplikasi, sehingga status eksekusi saja tidak memastikan transaksi berhasil.
+
+Versi aplikasi di Pengaturan
+Pengaturan menampilkan versi aplikasi yang sedang dibuka. Saat dibuka di hosting, Saku membandingkannya dengan versi sw.js yang tersedia secara online dan memberi tahu jika pembaruan tersedia. Tombol Periksa pembaruan mengulangi pemeriksaan. Saat versi baru tersedia, selesaikan proses transaksi aktif, tutup PWA, lalu buka lagi. Mode lokal hanya menampilkan versi berkas lokal. Tombol perbarui di Beranda tetap khusus untuk data Sheets. Setiap rilis aplikasi perlu menaikkan nomor versi di app.js, index.html, dan sw.js secara bersamaan.
